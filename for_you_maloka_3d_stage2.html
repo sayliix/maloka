@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>For you maloka 🌹 — 3D Letter Bloom</title>
+<style>
+  html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#050008;font-family:Georgia,serif}
+  #scene{width:100%;height:100%;display:block}
+  .overlay{position:fixed;inset:0;pointer-events:none;display:flex;align-items:flex-end;justify-content:center;padding:0 0 7vh;box-sizing:border-box}
+  .message{color:#f8cde4;text-align:center;letter-spacing:2px;font-size:clamp(14px,3vw,21px);text-shadow:0 0 18px #ff4caa;opacity:0;transition:opacity 2s}
+  .message.show{opacity:1}
+  .hint{position:fixed;top:16px;left:0;right:0;text-align:center;color:#d8a9c6;font:12px sans-serif;letter-spacing:1px;opacity:.65;pointer-events:none}
+  @media(prefers-reduced-motion:reduce){.message{transition:none}}
+</style>
+</head>
+<body>
+<canvas id="scene"></canvas>
+<div class="hint">A little bouquet, made just for you ✦</div>
+<div class="overlay"><div class="message" id="message">For you maloka ♡<br><small style="font-size:.7em">a little love, forever</small></div></div>
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+
+const canvas = document.querySelector('#scene');
+const renderer = new THREE.WebGLRenderer({canvas, antialias:true, alpha:false});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setSize(innerWidth,innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.25;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#08020a');
+scene.fog = new THREE.FogExp2('#08020a', .055);
+const camera = new THREE.PerspectiveCamera(38,innerWidth/innerHeight,.1,100);
+camera.position.set(0,3.1,10.8);
+camera.lookAt(0,2.1,0);
+
+scene.add(new THREE.HemisphereLight(0xffc9e5,0x12200f,2.0));
+const key = new THREE.PointLight(0xff4b9e,65,30); key.position.set(-3,5,4); scene.add(key);
+const rim = new THREE.PointLight(0xffb4df,45,25); rim.position.set(4,4,-3); scene.add(rim);
+const fill = new THREE.PointLight(0xffd4a1,20,18); fill.position.set(0,1,5); scene.add(fill);
+
+// subtle ground glow
+const floor = new THREE.Mesh(new THREE.CircleGeometry(5,64),new THREE.MeshBasicMaterial({color:0x170617,transparent:true,opacity:.7}));
+floor.rotation.x=-Math.PI/2; floor.position.y=-.02; scene.add(floor);
+
+const bouquet = new THREE.Group(); scene.add(bouquet);
+const stemMat = new THREE.MeshStandardMaterial({color:0x17472b,roughness:.62});
+const leafMat = new THREE.MeshStandardMaterial({color:0x205b35,roughness:.45,side:THREE.DoubleSide});
+const petalMats = [
+ new THREE.MeshStandardMaterial({color:0xf32b87,roughness:.36,side:THREE.DoubleSide}),
+ new THREE.MeshStandardMaterial({color:0xff75b8,roughness:.32,side:THREE.DoubleSide}),
+ new THREE.MeshStandardMaterial({color:0xb80c5d,roughness:.4,side:THREE.DoubleSide}),
+ new THREE.MeshStandardMaterial({color:0xffa0ce,roughness:.34,side:THREE.DoubleSide})
+];
+
+// A curved, cupped petal mesh. Each petal is a real 3D surface.
+function makePetal(length,width,material){
+  const verts=[],indices=[];
+  const rows=12,cols=8;
+  for(let i=0;i<=rows;i++){
+    const t=i/rows;
+    for(let j=0;j<=cols;j++){
+      const u=(j/cols-.5)*2;
+      const w=Math.sin(Math.PI*t)*width*(.22+.78*t);
+      const x=u*w;
+      const y=length*t;
+      const z=.12*Math.sin(Math.PI*t)+.20*u*u*Math.sin(Math.PI*t)-.07*t;
+      verts.push(x,y,z);
+    }
+  }
+  for(let i=0;i<rows;i++)for(let j=0;j<cols;j++){
+    const a=i*(cols+1)+j,b=a+cols+1;
+    indices.push(a,b,a+1,b,b+1,a+1);
+  }
+  const geo=new THREE.BufferGeometry();
+  geo.setAttribute('position',new THREE.Float32BufferAttribute(verts,3));
+  geo.setIndex(indices);geo.computeVertexNormals();
+  const mesh=new THREE.Mesh(geo,material);
+  mesh.castShadow=true;mesh.receiveShadow=true;
+  return mesh;
+}
+
+const flowerData=[
+ {x:-1.55,z:.15,y:3.4,s:.78},
+ {x:1.55,z:.15,y:3.45,s:.78},
+ {x:-.75,z:.5,y:3.95,s:.92},
+ {x:.75,z:.5,y:4.0,s:.92},
+ {x:0,z:-.25,y:4.35,s:1.05},
+ {x:-2.05,z:.65,y:2.95,s:.66},
+ {x:2.05,z:.65,y:2.95,s:.66},
+ {x:-.25,z:.8,y:3.15,s:.72},
+ {x:.25,z:.8,y:3.15,s:.72}
+];
+const flowers=[];
+function createFlower(d,index){
+ const group=new THREE.Group();group.position.set(d.x,d.y,d.z);group.scale.setScalar(d.s);bouquet.add(group);
+ // curved stem rises from tied bouquet base to flower head
+ const start=new THREE.Vector3(d.x*.25,.55,d.z*.25), end=new THREE.Vector3(d.x,d.y-.05,d.z);
+ const curve=new THREE.QuadraticBezierCurve3(start,new THREE.Vector3(d.x*.75,2.1,d.z+.15),end);
+ const stem=new THREE.Mesh(new THREE.TubeGeometry(curve,24,.035,7,false),stemMat);
+ bouquet.add(stem); stem.scale.y=0;
+ // leaves along stem
+ for(let n=0;n<3;n++){
+   const leaf=makePetal(.48,.19,leafMat);
+   leaf.position.set(d.x*(.25+n*.2),1.2+n*.42,d.z+.06);
+   leaf.rotation.z=(n%2?-.9:.9);leaf.rotation.x=-.3;
+   leaf.scale.setScalar(.65);leaf.scale.y=0;bouquet.add(leaf);
+   d.leaves=(d.leaves||[]);d.leaves.push(leaf);
+ }
+ const layers=[13,11,9];
+ const petals=[];
+ layers.forEach((count,layer)=>{
+   for(let i=0;i<count;i++){
+     const mat=petalMats[(i+layer)%petalMats.length];
+     const petal=makePetal(layer===0?.78:layer===1?.62:.46,layer===0?.31:layer===1?.28:.23,mat);
+     petal.position.y=layer===0?-.1:layer===1?.02:.13;
+     const angle=i/count*Math.PI*2+(layer%2)*.19;
+     petal.rotation.y=angle;
+     // petals are initially closed upright; opening rotates them outward
+     petal.rotation.x=-1.15+layer*.12;
+     petal.scale.set(.12,.12,.12);
+     group.add(petal);petals.push({mesh:petal,angle,layer});
+   }
+ });
+ const center=new THREE.Mesh(new THREE.SphereGeometry(.16,24,16),new THREE.MeshStandardMaterial({color:0xffc56b,roughness:.5}));
+ center.position.y=.16;center.scale.setScalar(.01);group.add(center);
+ // small center stamens
+ for(let i=0;i<18;i++){
+   const a=i*2.4,r=.07+Math.random()*.1;
+   const st=new THREE.Mesh(new THREE.SphereGeometry(.025,8,8),new THREE.MeshStandardMaterial({color:0xffe5a3}));
+   st.position.set(Math.cos(a)*r,.2+Math.random()*.08,Math.sin(a)*r);st.scale.setScalar(.01);group.add(st);
+ }
+ flowers.push({group,petals,center,stem,leaves:d.leaves,index,open:0});
+}
+flowerData.forEach(createFlower);
+
+// bouquet wrap cone and paper folds
+const wrapMat=new THREE.MeshStandardMaterial({color:0x9b718f,roughness:.5,metalness:.08,side:THREE.DoubleSide});
+const wrap=new THREE.Mesh(new THREE.ConeGeometry(1.35,2.35,48,1,true),wrapMat);
+wrap.position.set(0,1.0,.05);wrap.scale.set(.01,.01,.01);bouquet.add(wrap);
+const wrapFold=new THREE.Mesh(new THREE.ConeGeometry(1.18,2.2,12,1,true),new THREE.MeshStandardMaterial({color:0xd2b3ca,roughness:.55,side:THREE.DoubleSide}));
+wrapFold.position.set(0,1.04,.07);wrapFold.scale.set(.01,.01,.01);bouquet.add(wrapFold);
+// tied ribbon
+const bowMat=new THREE.MeshStandardMaterial({color:0xdab9d4,roughness:.3,metalness:.1});
+const knot=new THREE.Mesh(new THREE.SphereGeometry(.13,20,14),bowMat);knot.position.set(0,.62,.25);knot.scale.setScalar(.01);bouquet.add(knot);
+function bowLoop(side){
+ const curve=new THREE.CatmullRomCurve3([
+  new THREE.Vector3(0,.62,.22),new THREE.Vector3(side*.45,.82,.25),
+  new THREE.Vector3(side*.78,.63,.25),new THREE.Vector3(side*.48,.45,.25),
+  new THREE.Vector3(0,.62,.22)
+ ]);
+ const mesh=new THREE.Mesh(new THREE.TubeGeometry(curve,28,.055,8,false),bowMat);
+ mesh.scale.setScalar(.01);bouquet.add(mesh);return mesh;
+}
+const bow1=bowLoop(-1),bow2=bowLoop(1);
+
+// hanging tag with text canvas texture
+const tagCanvas=document.createElement('canvas');tagCanvas.width=512;tagCanvas.height=256;
+const ctx=tagCanvas.getContext('2d');
+ctx.fillStyle='#21101f';ctx.fillRect(0,0,512,256);
+ctx.strokeStyle='#e8c7df';ctx.lineWidth=7;ctx.strokeRect(14,14,484,228);
+ctx.fillStyle='#ffe3f2';ctx.font='italic 48px Georgia';ctx.textAlign='center';ctx.fillText('For you maloka ♡',256,148);
+const tagTex=new THREE.CanvasTexture(tagCanvas);
+const tag=new THREE.Mesh(new THREE.PlaneGeometry(1.65,.82),new THREE.MeshBasicMaterial({map:tagTex,transparent:true,side:THREE.DoubleSide}));
+tag.position.set(1.35,1.15,.65);tag.rotation.z=-.18;tag.scale.setScalar(.01);bouquet.add(tag);
+const string=new THREE.Mesh(new THREE.CylinderGeometry(.008,.008,.75,8),new THREE.MeshStandardMaterial({color:0xcdb6c9}));
+string.position.set(.85,1.5,.6);string.rotation.z=-.65;string.scale.y=.01;bouquet.add(string);
+
+// floating soft particles
+const dustGeo=new THREE.BufferGeometry(),dust=[];
+for(let i=0;i<180;i++)dust.push((Math.random()-.5)*10,Math.random()*7,(Math.random()-.5)*7);
+dustGeo.setAttribute('position',new THREE.Float32BufferAttribute(dust,3));
+const dustMat=new THREE.PointsMaterial({color:0xffa6d5,size:.035,transparent:true,opacity:.55});
+scene.add(new THREE.Points(dustGeo,dustMat));
+
+const clock=new THREE.Clock();
+let elapsed=0;
+function smooth(t){return t*t*(3-2*t)}
+function animate(){
+ requestAnimationFrame(animate);
+ const dt=clock.getDelta();elapsed+=dt;
+ // gentle cinematic orbit
+ camera.position.x=Math.sin(elapsed*.11)*.45;
+ camera.position.z=10.8+Math.cos(elapsed*.11)*.25;
+ camera.lookAt(0,2.35,0);
+ bouquet.rotation.y=Math.sin(elapsed*.22)*.08;
+ flowers.forEach((f,i)=>{
+   const appear=smooth(Math.max(0,Math.min(1,(elapsed-(1.1+i*.48))/1.1)));
+   f.group.scale.setScalar(f.group.userData.baseScale||flowerData[i].s);
+   f.group.visible=appear>.001;
+   f.group.scale.multiplyScalar(appear);
+   f.stem.scale.y=smooth(Math.max(0,Math.min(1,(elapsed-(.2+i*.18))/1.5)));
+   f.leaves.forEach((l,j)=>{const t=smooth(Math.max(0,Math.min(1,(elapsed-(1+i*.2+j*.12))/1)));l.scale.y=t;l.scale.x=t;});
+   const open=smooth(Math.max(0,Math.min(1,(elapsed-(4.5+i*.32))/2.2)));
+   f.petals.forEach(p=>{
+     p.mesh.scale.setScalar(appear*(.12+.88*open));
+     p.mesh.rotation.x=(-1.15+p.layer*.12)+(open*(.92+p.layer*.08));
+     p.mesh.rotation.z=Math.sin(elapsed*.35+i)*.025;
+   });
+   f.center.scale.setScalar(appear*open);
+ });
+ glyphClouds.forEach(({cloud,flowerIndex})=>{
+   const t=smooth(Math.max(0,Math.min(1,(elapsed-(5+flowerIndex*.32))/2.3)));
+   cloud.scale.setScalar(t);
+   cloud.rotation.y=Math.sin(elapsed*.25+flowerIndex)*.08;
+ });
+ letterParticles.forEach(({sprite,speed,phase})=>{
+   sprite.position.y-=dt*speed;
+   sprite.position.x+=Math.sin(elapsed+phase)*dt*.12;
+   if(sprite.position.y<-.2){
+     sprite.position.y=6.5+Math.random()*1.5;
+     sprite.position.x=(Math.random()-.5)*8;
+   }
+ });
+ const wrapT=smooth(Math.max(0,Math.min(1,(elapsed-9)/2)));
+ wrap.scale.set(wrapT,wrapT,wrapT);wrapFold.scale.set(wrapT,wrapT,wrapT);
+ knot.scale.setScalar(wrapT);bow1.scale.setScalar(wrapT);bow2.scale.setScalar(wrapT);
+ tag.scale.setScalar(smooth(Math.max(0,Math.min(1,(elapsed-11)/1.5))));
+ string.scale.y=smooth(Math.max(0,Math.min(1,(elapsed-10.5)/1.5)));
+ if(elapsed>13)document.querySelector('#message').classList.add('show');
+ renderer.render(scene,camera);
+}
+animate();
+addEventListener('resize',()=>{
+ camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();
+ renderer.setSize(innerWidth,innerHeight);
+});
+</script>
+</body>
+</html>
